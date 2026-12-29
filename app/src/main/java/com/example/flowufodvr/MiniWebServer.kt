@@ -40,32 +40,31 @@ class MiniWebServer(
     }
 
     private fun streamMjpeg(): Response {
-        val resp = newChunkedResponse(
+        return object : ChunkedResponse(
             Response.Status.OK,
             "multipart/x-mixed-replace; boundary=frame",
             null
-        )
-        resp.setChunkedTransfer(true)
-        return object : Response(
-            Response.Status.OK,
-            "multipart/x-mixed-replace; boundary=frame",
-            null, -1
         ) {
             override fun send(outputStream: OutputStream) {
-                var lastSize = 0
+                var lastJpeg: ByteArray? = null
                 while (true) {
                     val j = provider()
-                    if (j.isEmpty() || j.size == lastSize) {
+                    if (j.isEmpty() || (lastJpeg != null && j.contentEquals(lastJpeg))) {
                         try { Thread.sleep(8) } catch (_: InterruptedException) { break }
                         continue
                     }
-                    lastSize = j.size
+                    lastJpeg = j
                     try {
-                        outputStream.write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n".toByteArray())
+                        outputStream.write(
+                            "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n"
+                                .toByteArray()
+                        )
                         outputStream.write(j)
                         outputStream.write("\r\n".toByteArray())
                         outputStream.flush()
-                    } catch (_: Exception) { break }
+                    } catch (_: Exception) {
+                        break
+                    }
                     try { Thread.sleep(16) } catch (_: InterruptedException) { break }
                 }
             }
