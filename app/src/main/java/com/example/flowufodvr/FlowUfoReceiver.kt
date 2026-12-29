@@ -1,6 +1,5 @@
 package com.example.flowufodvr
 
-import android.util.Log
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -16,6 +15,15 @@ class FlowUfoReceiver(
     private val frameRef = AtomicReference<ByteArray>(ByteArray(0))
     @Volatile private var running = true
     private var socket: DatagramSocket? = null
+
+    // Daftar baris log yang ditampilkan di layar
+    val debugLines: List<String> get() = logLines.toList()
+    private val logLines = java.util.Collections.synchronizedList(ArrayList<String>())
+
+    private fun addLog(line: String) {
+        if (logLines.size > 15) logLines.removeAt(0)
+        logLines.add(line)
+    }
 
     fun latestFrame(): ByteArray = frameRef.get()
 
@@ -79,7 +87,7 @@ class FlowUfoReceiver(
                                     continue
                                 }
                                 slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
-                                Log.d("FLOW", "NEW seq=$seq fragTot=$fragTot bodyLen=$bodyLen w=$w h=$h q=$q len=$len")
+                                addLog("NEW seq=$seq tot=$fragTot len=$bodyLen w=$w h=$h q=$q")
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
@@ -107,7 +115,8 @@ class FlowUfoReceiver(
                             if (ok) {
                                 val scanBytes = scan.toByteArray()
                                 val first16 = scanBytes.take(16).joinToString(" ") { "%02X".format(it) }
-                                Log.d("FLOW", "FRAME seq=${slot.seq} w=${slot.w} h=${slot.h} q=${slot.q} scanLen=${scanBytes.size} first16=$first16")
+                                addLog("FRAME seq=${slot.seq} w=${slot.w} h=${slot.h} q=${slot.q} scanLen=${scanBytes.size}")
+                                addLog("FIRST16 $first16")
                                 val hdr = JpegHeader.build(slot.w, slot.h, slot.q)
                                 val jpeg = hdr + scanBytes +
                                         byteArrayOf(0xFF.toByte(), 0xD9.toByte())
