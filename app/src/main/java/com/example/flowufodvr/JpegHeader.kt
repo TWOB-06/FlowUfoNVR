@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 
 object JpegHeader {
 
+    // Tabel kuantisasi dasar (Annex K, Q=50)
     private val LUM_DQT = intArrayOf(
         16, 11, 10, 16, 24, 40, 51, 61,
         12, 12, 14, 19, 26, 58, 60, 55,
@@ -25,11 +26,15 @@ object JpegHeader {
         99, 99, 99, 99, 99, 99, 99, 99
     )
 
+    // Tabel Huffman Annex K (DC luminance)
     private val DC_LUM_BITS = intArrayOf(0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0)
     private val DC_LUM_VALS = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+
+    // Tabel Huffman Annex K (DC chrominance)
     private val DC_CHR_BITS = intArrayOf(0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0)
     private val DC_CHR_VALS = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 
+    // Tabel Huffman Annex K (AC luminance)
     private val AC_LUM_BITS = intArrayOf(0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125)
     private val AC_LUM_VALS = intArrayOf(
         0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12,
@@ -54,6 +59,8 @@ object JpegHeader {
         0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
         0xf9, 0xfa
     )
+
+    // Tabel Huffman Annex K (AC chrominance)
     private val AC_CHR_BITS = intArrayOf(0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119)
     private val AC_CHR_VALS = intArrayOf(
         0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21,
@@ -79,31 +86,50 @@ object JpegHeader {
         0xf9, 0xfa
     )
 
-    fun build(width: Int, height: Int): ByteArray {
+    fun build(width: Int, height: Int, quality: Int = 50): ByteArray {
+        val q = when (quality) {
+            5, 10, 25, 50, 75, 100 -> quality
+            else -> 50
+        }
+        val scale = if (q < 50) 5000 / q else 200 - 2 * q
+
+        val lum = IntArray(64) { i ->
+            ((LUM_DQT[i] * scale + 50) / 100).coerceIn(1, 255)
+        }
+        val chr = IntArray(64) { i ->
+            ((CHR_DQT[i] * scale + 50) / 100).coerceIn(1, 255)
+        }
+
         val out = ByteArrayOutputStream(700)
 
+        // SOI
         out.write(0xFF); out.write(0xD8)
 
+        // DQT 0 (luminance)
         out.write(0xFF); out.write(0xDB); out.write(0x00); out.write(0x43)
-        out.write(0x00); LUM_DQT.forEach { out.write(it) }
+        out.write(0x00); lum.forEach { out.write(it) }
 
+        // DQT 1 (chrominance)
         out.write(0xFF); out.write(0xDB); out.write(0x00); out.write(0x43)
-        out.write(0x01); CHR_DQT.forEach { out.write(it) }
+        out.write(0x01); chr.forEach { out.write(it) }
 
+        // SOF0 (baseline, 4:4:4)
         out.write(0xFF); out.write(0xC0); out.write(0x00); out.write(0x11)
         out.write(0x08)
         out.write((height shr 8) and 0xFF); out.write(height and 0xFF)
         out.write((width shr 8) and 0xFF); out.write(width and 0xFF)
         out.write(0x03)
-        out.write(0x01); out.write(0x22); out.write(0x00)
-        out.write(0x02); out.write(0x11); out.write(0x01)
-        out.write(0x03); out.write(0x11); out.write(0x01)
+        out.write(0x01); out.write(0x22); out.write(0x00) // Y: 4:4:4, Q=0
+        out.write(0x02); out.write(0x11); out.write(0x01) // Cb: 1x1, Q=1
+        out.write(0x03); out.write(0x11); out.write(0x01) // Cr: 1x1, Q=1
 
+        // DHT
         writeDht(out, 0x00, DC_LUM_BITS, DC_LUM_VALS)
         writeDht(out, 0x01, DC_CHR_BITS, DC_CHR_VALS)
         writeDht(out, 0x10, AC_LUM_BITS, AC_LUM_VALS)
         writeDht(out, 0x11, AC_CHR_BITS, AC_CHR_VALS)
 
+        // SOS
         out.write(0xFF); out.write(0xDA); out.write(0x00); out.write(0x0C)
         out.write(0x03)
         out.write(0x01); out.write(0x00)
