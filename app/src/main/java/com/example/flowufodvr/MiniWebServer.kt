@@ -2,9 +2,7 @@ package com.example.flowufodvr
 
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
-import java.util.concurrent.atomic.AtomicBoolean
+import java.io.OutputStream
 
 class MiniWebServer(
     port: Int,
@@ -42,34 +40,35 @@ class MiniWebServer(
     }
 
     private fun streamMjpeg(): Response {
-        val pipeIn = PipedInputStream(1 shl 20)
-        val pipeOut = PipedOutputStream(pipeIn)
-        val alive = AtomicBoolean(true)
-
-        Thread {
-            try {
-                while (alive.get()) {
-                    val j = provider()
-                    if (j.isEmpty()) { Thread.sleep(30); continue }
-                    pipeOut.write(
-                        "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n"
-                            .toByteArray()
-                    )
-                    pipeOut.write(j)
-                    pipeOut.write("\r\n".toByteArray())
-                    pipeOut.flush()
-                    Thread.sleep(66)
-                }
-            } catch (_: Exception) { }
-            finally { try { pipeOut.close() } catch (_: Exception) { } }
-        }.apply { isDaemon = true; start() }
-
         val resp = newChunkedResponse(
             Response.Status.OK,
             "multipart/x-mixed-replace; boundary=frame",
-            pipeIn
+            null
         )
         resp.setChunkedTransfer(true)
-        return resp
+        return object : Response(
+            Response.Status.OK,
+            "multipart/x-mixed-replace; boundary=frame",
+            null, -1
+        ) {
+            override fun send(outputStream: OutputStream) {
+                var lastSize = 0
+                while (true) {
+                    val j = provider()
+                    if (j.isEmpty() || j.size == lastSize) {
+                        try { Thread.sleep(8) } catch (_: InterruptedException) { break }
+                        continue
+                    }
+                    lastSize = j.size
+                    try {
+                        outputStream.write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n".toByteArray())
+                        outputStream.write(j)
+                        outputStream.write("\r\n".toByteArray())
+                        outputStream.flush()
+                    } catch (_: Exception) { break }
+                    try { Thread.sleep(16) } catch (_: InterruptedException) { break }
+                }
+            }
+        }
     }
 }
