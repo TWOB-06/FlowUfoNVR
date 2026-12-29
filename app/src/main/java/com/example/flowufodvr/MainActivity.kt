@@ -1,14 +1,21 @@
 package com.example.flowufodvr
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.util.concurrent.CopyOnWriteArrayList
 
 class MainActivity : AppCompatActivity() {
 
     private var receiver: FlowUfoReceiver? = null
     private var server: MiniWebServer? = null
+
+    private val logLines = CopyOnWriteArrayList<String>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var logText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -17,6 +24,7 @@ class MainActivity : AppCompatActivity() {
         val status = findViewById<TextView>(R.id.statusText)
         val urlText = findViewById<TextView>(R.id.urlText)
         val web = findViewById<WebView>(R.id.webView)
+        logText = urlText
 
         val port = 8080
 
@@ -31,10 +39,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        status.text = "Server aktif. Keluar aplikasi = server mati."
-        urlText.text = "http://127.0.0.1:$port"
+        status.text = "Server aktif. Log diagnostik muncul di bawah ini."
         web.settings.javaScriptEnabled = true
         web.loadUrl("http://127.0.0.1:$port")
+
+        // Tampilkan log terbaru di urlText secara berkala
+        mainHandler.post(object : Runnable {
+            override fun run() {
+                val lines = receiver?.debugLines ?: emptyList()
+                logText.text = if (lines.isEmpty()) "Menunggu data dari drone..." else lines.joinToString("\n")
+                mainHandler.postDelayed(this, 1000)
+            }
+        })
     }
 
     override fun onDestroy() {
