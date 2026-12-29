@@ -16,10 +16,8 @@ class FlowUfoReceiver(
     @Volatile private var running = true
     private var socket: DatagramSocket? = null
 
-    // Daftar baris log yang ditampilkan di layar
     val debugLines: List<String> get() = logLines.toList()
     private val logLines = java.util.Collections.synchronizedList(ArrayList<String>())
-
     private fun addLog(line: String) {
         if (logLines.size > 15) logLines.removeAt(0)
         logLines.add(line)
@@ -30,7 +28,10 @@ class FlowUfoReceiver(
     fun start() {
         Thread {
             try {
-                socket = DatagramSocket().apply { soTimeout = 50 }
+                socket = DatagramSocket().apply {
+                    soTimeout = 20
+                    receiveBufferSize = 1 shl 20
+                }
                 val drone = InetAddress.getByName(droneIp)
                 val s = socket ?: return@Thread
                 val buf = ByteArray(2048)
@@ -54,11 +55,15 @@ class FlowUfoReceiver(
                 var slots = Array(4) { Slot() }
 
                 val probe = byteArrayOf(0xEF.toByte(), 0x00, 0x04, 0x00)
+                val ackBuf = ByteArray(2 + 0x56 + 4 * 8).also {
+                    it[0] = 0xEF.toByte(); it[1] = 0x02
+                }
+                val scanStream = java.io.ByteArrayOutputStream(16384)
 
                 while (running) {
                     val now = System.currentTimeMillis()
 
-                    if (now - lastProbe >= 100) {
+                    if (now - lastProbe >= 50) {
                         s.send(DatagramPacket(probe, probe.size, drone, dronePort))
                         lastProbe = now
                     }
@@ -87,7 +92,7 @@ class FlowUfoReceiver(
                                     continue
                                 }
                                 slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
-                                addLog("NEW seq=$seq tot=$fragTot len=$bodyLen w=$w h=$h q=$q")
+                                addLog("NEW seq=$seq tot=$fragTot w=$w h=$h q=$q")
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
@@ -96,30 +101,29 @@ class FlowUfoReceiver(
                         }
                     } catch (_: Exception) { }
 
-                    if (lastFrag > 0 && now - lastAck >= 25) {
-                        val ack = ByteArray(2 + 0x56 + 4 * 8)
-                        ack[0] = 0xEF.toByte(); ack[1] = 0x02
-                        s.send(DatagramPacket(ack, ack.size, drone, dronePort))
+                    if (lastFrag > 0 && now - lastAck >= 15) {
+                        s.send(DatagramPacket(ackBuf, ackBuf.size, drone, dronePort))
                         lastAck = now
                     }
 
                     for (slot in slots) {
                         if (slot.done && !slot.sent && slot.seq == nextSeq) {
-                            val scan = java.io.ByteArrayOutputStream()
+                            scanStream.reset()
                             var ok = true
                             for (i in 0 until slot.total) {
                                 val f = slot.frags[i]
                                 if (f == null) { ok = false; break }
-                                scan.write(f)
+                                scanStream.write(f)
                             }
                             if (ok) {
-                                val scanBytes = scan.toByteArray()
-                                val first16 = scanBytes.take(16).joinToString(" ") { "%02X".format(it) }
-                                addLog("FRAME seq=${slot.seq} w=${slot.w} h=${slot.h} q=${slot.q} scanLen=${scanBytes.size}")
-                                addLog("FIRST16 $first16")
+                                val scanBytes = scanStream.toByteArray()
                                 val hdr = JpegHeader.build(slot.w, slot.h, slot.q)
-                                val jpeg = hdr + scanBytes +
-                                        byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+                                val jpeg = ByteArray(hdr.size + scanBytes.size + 2)
+                                System.arraycopy(hdr, 0, jpeg, 0, hdr.size)
+                                System.arraycopy(scanBytes, 0, jpeg, hdr.size, scanBytes.size)
+                                jpeg[jpeg.size - 2] = 0xFF.toByte()
+                                jpeg[jpeg.size - 1] = 0xD9.toByte()
+
                                 frameRef.set(jpeg)
                                 slot.sent = true
                                 nextSeq++
