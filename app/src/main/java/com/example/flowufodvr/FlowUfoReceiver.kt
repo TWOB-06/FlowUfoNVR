@@ -1,5 +1,6 @@
 package com.example.flowufodvr
 
+import android.util.Log
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -78,6 +79,7 @@ class FlowUfoReceiver(
                                     continue
                                 }
                                 slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
+                                Log.d("FLOW", "NEW seq=$seq fragTot=$fragTot bodyLen=$bodyLen w=$w h=$h q=$q len=$len")
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
@@ -103,8 +105,11 @@ class FlowUfoReceiver(
                                 scan.write(f)
                             }
                             if (ok) {
+                                val scanBytes = scan.toByteArray()
+                                val first16 = scanBytes.take(16).joinToString(" ") { "%02X".format(it) }
+                                Log.d("FLOW", "FRAME seq=${slot.seq} w=${slot.w} h=${slot.h} q=${slot.q} scanLen=${scanBytes.size} first16=$first16")
                                 val hdr = JpegHeader.build(slot.w, slot.h, slot.q)
-                                val jpeg = hdr + scan.toByteArray() +
+                                val jpeg = hdr + scanBytes +
                                         byteArrayOf(0xFF.toByte(), 0xD9.toByte())
                                 frameRef.set(jpeg)
                                 slot.sent = true
