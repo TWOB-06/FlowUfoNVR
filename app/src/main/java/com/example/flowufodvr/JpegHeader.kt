@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream
 
 object JpegHeader {
 
-    // Tabel kuantisasi dasar (Annex K, Q=50)
     private val LUM_DQT = intArrayOf(
         16, 11, 10, 16, 24, 40, 51, 61,
         12, 12, 14, 19, 26, 58, 60, 55,
@@ -26,15 +25,23 @@ object JpegHeader {
         99, 99, 99, 99, 99, 99, 99, 99
     )
 
-    // Tabel Huffman Annex K (DC luminance)
+    // Urutan zigzag standar JPEG (natural -> zigzag)
+    private val ZIGZAG = intArrayOf(
+        0, 1, 8, 16, 9, 2, 3, 10,
+        17, 24, 32, 25, 18, 11, 4, 5,
+        12, 19, 26, 33, 40, 48, 41, 34,
+        27, 20, 13, 6, 7, 14, 21, 28,
+        35, 42, 49, 56, 57, 50, 43, 36,
+        29, 22, 15, 23, 30, 37, 44, 51,
+        58, 59, 52, 45, 38, 31, 39, 46,
+        53, 60, 61, 54, 47, 55, 62, 63
+    )
+
     private val DC_LUM_BITS = intArrayOf(0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0)
     private val DC_LUM_VALS = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
-
-    // Tabel Huffman Annex K (DC chrominance)
     private val DC_CHR_BITS = intArrayOf(0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0)
     private val DC_CHR_VALS = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 
-    // Tabel Huffman Annex K (AC luminance)
     private val AC_LUM_BITS = intArrayOf(0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125)
     private val AC_LUM_VALS = intArrayOf(
         0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12,
@@ -60,7 +67,6 @@ object JpegHeader {
         0xf9, 0xfa
     )
 
-    // Tabel Huffman Annex K (AC chrominance)
     private val AC_CHR_BITS = intArrayOf(0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119)
     private val AC_CHR_VALS = intArrayOf(
         0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21,
@@ -105,23 +111,25 @@ object JpegHeader {
         // SOI
         out.write(0xFF); out.write(0xD8)
 
-        // DQT 0 (luminance)
+        // DQT 0 (luminance) — ditulis dalam urutan zigzag
         out.write(0xFF); out.write(0xDB); out.write(0x00); out.write(0x43)
-        out.write(0x00); lum.forEach { out.write(it) }
+        out.write(0x00)
+        for (zz in ZIGZAG) out.write(lum[zz])
 
-        // DQT 1 (chrominance)
+        // DQT 1 (chrominance) — zigzag
         out.write(0xFF); out.write(0xDB); out.write(0x00); out.write(0x43)
-        out.write(0x01); chr.forEach { out.write(it) }
+        out.write(0x01)
+        for (zz in ZIGZAG) out.write(chr[zz])
 
-        // SOF0 (baseline, 4:4:4)
+        // SOF0 — 4:4:4 (Y = 0x11)
         out.write(0xFF); out.write(0xC0); out.write(0x00); out.write(0x11)
         out.write(0x08)
         out.write((height shr 8) and 0xFF); out.write(height and 0xFF)
         out.write((width shr 8) and 0xFF); out.write(width and 0xFF)
         out.write(0x03)
-        out.write(0x01); out.write(0x22); out.write(0x00) // Y: 4:4:4, Q=0
-        out.write(0x02); out.write(0x11); out.write(0x01) // Cb: 1x1, Q=1
-        out.write(0x03); out.write(0x11); out.write(0x01) // Cr: 1x1, Q=1
+        out.write(0x01); out.write(0x11); out.write(0x00) // Y: 4:4:4
+        out.write(0x02); out.write(0x11); out.write(0x01) // Cb
+        out.write(0x03); out.write(0x11); out.write(0x01) // Cr
 
         // DHT
         writeDht(out, 0x00, DC_LUM_BITS, DC_LUM_VALS)
