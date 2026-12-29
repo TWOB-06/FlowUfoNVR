@@ -38,6 +38,7 @@ class FlowUfoReceiver(
                     var total: Int = 0,
                     var w: Int = 0,
                     var h: Int = 0,
+                    var q: Int = 50,
                     var done: Boolean = false,
                     var sent: Boolean = false
                 )
@@ -66,6 +67,7 @@ class FlowUfoReceiver(
                             val bodyLen = bb.getInt(0x28)
                             val w = bb.getShort(0x2C).toInt() and 0xFFFF
                             val h = bb.getShort(0x2E).toInt() and 0xFFFF
+                            val q = buf[0x30].toInt() and 0xFF
                             val exp = if (fragIdx == fragTot - 1) bodyLen and 0x3FF else 1024
                             val end = minOf(0x38 + exp, len)
                             val payload = buf.copyOfRange(0x38, end)
@@ -75,7 +77,7 @@ class FlowUfoReceiver(
                                 if (slots[idx].seq != -1L && slots[idx].seq != seq - 4) {
                                     continue
                                 }
-                                slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h)
+                                slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
@@ -101,7 +103,7 @@ class FlowUfoReceiver(
                                 scan.write(f)
                             }
                             if (ok) {
-                                val hdr = JpegHeader.build(slot.w, slot.h)
+                                val hdr = JpegHeader.build(slot.w, slot.h, slot.q)
                                 val jpeg = hdr + scan.toByteArray() +
                                         byteArrayOf(0xFF.toByte(), 0xD9.toByte())
                                 frameRef.set(jpeg)
