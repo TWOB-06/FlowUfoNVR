@@ -25,6 +25,10 @@ class MainActivity : AppCompatActivity() {
             httpPort = 8080,
             wsPort = 8081
         ) { receiver?.latestFrame() ?: ByteArray(0) }
+
+        // Default ketajaman: 320x180 (skala 3) agar responsif
+        server?.setScale(3)
+
         try {
             server?.start()
         } catch (e: Exception) {
@@ -32,7 +36,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        status.text = "Server aktif (WS 8081). Keluar aplikasi = server mati."
+        status.text = "Server aktif. Pilih ketajaman di halaman web."
         urlText.text = "http://127.0.0.1:8080"
 
         web.settings.javaScriptEnabled = true
