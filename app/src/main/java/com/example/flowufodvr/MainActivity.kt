@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
             override fun run() {
                 val lines = receiver?.debugLines ?: emptyList()
                 logText.text = if (lines.isEmpty()) "Menunggu data dari drone..." else lines.joinToString("\n")
-                mainHandler.postDelayed(this, 1000)
+                mainHandler.postDelayed(this, 3000) // makin tinggi delay video makin rendah (default 1000)
             }
         })
     }
