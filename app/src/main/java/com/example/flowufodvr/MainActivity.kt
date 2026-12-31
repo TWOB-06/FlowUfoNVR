@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
+import java.io.File
 import java.net.NetworkInterface
 
 class MainActivity : AppCompatActivity() {
@@ -38,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var overlay: TextView
     private lateinit var btnRecord: Button
     private lateinit var videoContainer: FrameLayout
+    private lateinit var extraPreviewContainer: LinearLayout
 
     private var manualRecordActive = false
     private var recordOnActivity = false
@@ -105,6 +107,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindLive(holder: LiveHolder) {
         val surfaceView: SurfaceView = holder.surface
         videoContainer = holder.videoContainer
+        extraPreviewContainer = holder.extraPreviewContainer
         renderer = SurfaceRenderer().also {
             surfaceView.holder.addCallback(it)
             it.scale = SettingsStore.getScale(this)
@@ -236,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showFileDialog(f: java.io.File) {
+    private fun showFileDialog(f: File) {
         AlertDialog.Builder(this)
             .setTitle(f.name)
             .setItems(arrayOf("▶ Putar", "🗑 Hapus")) { _, which ->
@@ -248,28 +251,20 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun playFile(f: java.io.File) {
+    private fun playFile(f: File) {
         try {
-            val uri = FileProvider.getUriForFile(
-                this,
-                "${packageName}.fileprovider",
-                f
-            )
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "video/mp4")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this, "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun deleteFile(f: java.io.File) {
+    private fun deleteFile(f: File) {
         AlertDialog.Builder(this)
             .setTitle("Hapus rekaman?")
             .setMessage(f.name)
@@ -285,11 +280,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindSettings(holder: SettingsHolder) {
         val scaleVal = SettingsStore.getScale(this)
         val options = arrayOf("640×360 (asli)", "480×270", "320×180", "240×135")
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            options
-        )
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
         holder.scaleSpinner.adapter = adapter
         holder.scaleSpinner.setSelection((scaleVal - 1).coerceIn(0, 3))
 
@@ -341,14 +332,14 @@ class MainActivity : AppCompatActivity() {
     private fun applyPortraitLayout() {
         if (!::videoContainer.isInitialized) return
         val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val lp = videoContainer.layoutParams
+        val screenH = resources.displayMetrics.heightPixels
+        val lp = videoContainer.layoutParams as LinearLayout.LayoutParams
         if (isPortrait) {
-            val screenH = resources.displayMetrics.heightPixels
             lp.height = (screenH * 0.45f).toInt()
-            (lp as? LinearLayout.LayoutParams)?.weight = 0f
+            lp.weight = 0f
         } else {
             lp.height = 0
-            (lp as? LinearLayout.LayoutParams)?.weight = 1f
+            lp.weight = 1f
         }
         videoContainer.layoutParams = lp
     }
@@ -386,6 +377,7 @@ class MainActivity : AppCompatActivity() {
 
     class LiveHolder(v: View) : RecyclerView.ViewHolder(v) {
         val videoContainer: FrameLayout = v.findViewById(R.id.videoContainer)
+        val extraPreviewContainer: LinearLayout = v.findViewById(R.id.extraPreviewContainer)
         val surface: SurfaceView = v.findViewById(R.id.surface)
         val overlay: TextView = v.findViewById(R.id.overlay)
         val btnRecord: Button = v.findViewById(R.id.btnRecord)
