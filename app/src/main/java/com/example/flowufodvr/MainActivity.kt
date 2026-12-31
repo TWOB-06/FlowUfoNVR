@@ -3,6 +3,7 @@ package com.example.flowufodvr
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.SurfaceView
@@ -13,6 +14,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
@@ -36,11 +38,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var overlay: TextView
     private lateinit var btnRecord: Button
     private lateinit var videoContainer: FrameLayout
+
     private var manualRecordActive = false
     private var recordOnActivity = false
     private var sensitivity = 15
-    private var lastFrameBytes: ByteArray? = null
     private var activityRecording = false
+    private var lastMotionTime = 0L
+    private var prevSignature: ByteArray? = null
+
+    companion object {
+        private const val MIN_RECORD_MS = 5_000L
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,11 +123,19 @@ class MainActivity : AppCompatActivity() {
         val r = recorder ?: return
         if (manualRecordActive) {
             manualRecordActive = false
-            activityRecording = false
-            r.stop()
+            if (activityRecording) {
+                activityRecording = false
+                r.stop()
+            } else {
+                r.stop()
+            }
             btnRecord.text = "● REC"
             Toast.makeText(this, "Rekaman manual dihentikan", Toast.LENGTH_SHORT).show()
         } else {
+            if (activityRecording) {
+                activityRecording = false
+                r.stop()
+            }
             manualRecordActive = true
             val ok = r.start()
             if (ok) {
@@ -145,8 +161,12 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+
+        val now = System.currentTimeMillis()
         val change = frameChangePercent(jpeg)
+
         if (change > sensitivity) {
+            lastMotionTime = now
             if (!activityRecording) {
                 val ok = recorder?.start() ?: false
                 if (ok) {
@@ -154,16 +174,23 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { btnRecord.text = "■ REC (AUTO)" }
                 }
             }
+        }
+
+        if (activityRecording) {
             recorder?.writeFrame(jpeg)
+            if (now - lastMotionTime > MIN_RECORD_MS) {
+                activityRecording = false
+                recorder?.stop()
+                runOnUiThread { btnRecord.text = "● REC" }
+                prevSignature = null
+            }
         }
     }
 
-    private var prevSmall: ByteArray? = null
-
     private fun frameChangePercent(jpeg: ByteArray): Int {
         val small = downsampleSignature(jpeg)
-        val prev = prevSmall
-        prevSmall = small
+        val prev = prevSignature
+        prevSignature = small
         if (prev == null || prev.size != small.size) return 100
         var diff = 0
         for (i in small.indices) {
@@ -175,11 +202,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downsampleSignature(jpeg: ByteArray): ByteArray {
-        val opts = android.graphics.BitmapFactory.Options().apply {
+        val opts = BitmapFactory.Options().apply {
             inSampleSize = 16
             inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
         }
-        val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
             ?: return ByteArray(0)
         val w = bmp.width
         val h = bmp.height
@@ -291,12 +318,12 @@ class MainActivity : AppCompatActivity() {
         val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         val lp = videoContainer.layoutParams
         if (isPortrait) {
-            val w = resources.displayMetrics.widthPixels
-            val h = (w * 9 / 16)
-            lp.height = h
+            val screenH = resources.displayMetrics.heightPixels
+            lp.height = (screenH * 0.5f).toInt()
+            (lp as? LinearLayout.LayoutParams)?.weight = 0f
         } else {
             lp.height = 0
-            (lp as? android.widget.LinearLayout.LayoutParams)?.weight = 1f
+            (lp as? LinearLayout.LayoutParams)?.weight = 1f
         }
         videoContainer.layoutParams = lp
     }
