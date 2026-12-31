@@ -78,8 +78,7 @@ class MainActivity : AppCompatActivity() {
             tab.text = if (position == 0) "Live" else "Setting"
         }.attach()
 
-        val savedOrient = SettingsStore.getOrientation(this)
-        applyOrientation(savedOrient)
+        applyOrientation(SettingsStore.getOrientation(this))
     }
 
     private fun bindLive(holder: LiveHolder) {
@@ -128,7 +127,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val uri = FileProvider.getUriForFile(
                         this,
-                        "${applicationId}.fileprovider",
+                        "${packageName}.fileprovider",
                         f
                     )
                     val intent = Intent(Intent.ACTION_VIEW).apply {
