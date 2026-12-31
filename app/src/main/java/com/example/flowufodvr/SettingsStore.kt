@@ -30,4 +30,22 @@ object SettingsStore {
     fun getInputUrls(ctx: Context): String =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("input_urls", "") ?: ""
+
+    fun setRecordOnActivity(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean("record_on_activity", enabled).apply()
+    }
+
+    fun getRecordOnActivity(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("record_on_activity", false)
+
+    fun setSensitivity(ctx: Context, percent: Int) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt("sensitivity", percent).apply()
+    }
+
+    fun getSensitivity(ctx: Context): Int =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt("sensitivity", 15)
 }
