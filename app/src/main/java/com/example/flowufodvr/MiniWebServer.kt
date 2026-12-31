@@ -42,18 +42,20 @@ class MiniWebServer(
     }
 
     private fun streamMjpeg(): Response {
-        val pipeIn = PipedInputStream(1 shl 20)
+        val pipeIn = PipedInputStream(32768)   // buffer kecil agar tidak menumpuk
         val pipeOut = PipedOutputStream(pipeIn)
         val alive = AtomicBoolean(true)
 
         Thread {
             try {
+                var lastJpeg: ByteArray? = null
                 while (alive.get()) {
                     val j = provider()
-                    if (j.isEmpty()) {
-                        Thread.sleep(10)
+                    if (j.isEmpty() || (lastJpeg != null && j.contentEquals(lastJpeg))) {
+                        Thread.sleep(5)
                         continue
                     }
+                    lastJpeg = j
                     pipeOut.write(
                         "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n"
                             .toByteArray()
@@ -61,7 +63,7 @@ class MiniWebServer(
                     pipeOut.write(j)
                     pipeOut.write("\r\n".toByteArray())
                     pipeOut.flush()
-                    Thread.sleep(33)   // 16=60fps, 33=30fps lebih kecil lebih boros cpu
+                    Thread.sleep(25)   // ~40 fps max
                 }
             } catch (_: Exception) {
             } finally {
