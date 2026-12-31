@@ -18,12 +18,13 @@ class MainActivity : AppCompatActivity() {
         val urlText = findViewById<TextView>(R.id.urlText)
         val web = findViewById<WebView>(R.id.webView)
 
-        val port = 8080
-
         receiver = FlowUfoReceiver { }
         receiver?.start()
 
-        server = MiniWebServer(port) { receiver?.latestFrame() ?: ByteArray(0) }
+        server = MiniWebServer(
+            httpPort = 8080,
+            wsPort = 8081
+        ) { receiver?.latestFrame() ?: ByteArray(0) }
         try {
             server?.start()
         } catch (e: Exception) {
@@ -31,12 +32,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        status.text = "Server aktif. Keluar aplikasi = server mati."
-        urlText.text = "http://127.0.0.1:$port"
+        status.text = "Server aktif (WS 8081). Keluar aplikasi = server mati."
+        urlText.text = "http://127.0.0.1:8080"
 
         web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
         web.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-        web.loadUrl("http://127.0.0.1:$port")
+        web.loadUrl("http://127.0.0.1:8080")
     }
 
     override fun onDestroy() {
