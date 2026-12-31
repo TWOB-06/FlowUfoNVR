@@ -16,12 +16,13 @@ class FlowUfoReceiver(
     @Volatile private var running = true
     private var socket: DatagramSocket? = null
 
-    val debugLines: List<String> get() = logLines.toList()
-    private val logLines = java.util.Collections.synchronizedList(ArrayList<String>())
-    private fun addLog(line: String) {
-        if (logLines.size > 15) logLines.removeAt(0)
-        logLines.add(line)
-    }
+    // Log dimatikan sementara (dikomentari). Jika perlu debug, hapus tanda //.
+    val debugLines: List<String> get() = emptyList()
+    // private val logLines = java.util.Collections.synchronizedList(ArrayList<String>())
+    // private fun addLog(line: String) {
+    //     if (logLines.size > 15) logLines.removeAt(0)
+    //     logLines.add(line)
+    // }
 
     fun latestFrame(): ByteArray = frameRef.get()
 
@@ -29,7 +30,7 @@ class FlowUfoReceiver(
         Thread {
             try {
                 socket = DatagramSocket().apply {
-                    soTimeout = 20
+                    soTimeout = 15
                     receiveBufferSize = 1 shl 20
                 }
                 val drone = InetAddress.getByName(droneIp)
@@ -92,7 +93,7 @@ class FlowUfoReceiver(
                                     continue
                                 }
                                 slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
-                                addLog("NEW seq=$seq tot=$fragTot w=$w h=$h q=$q")
+                                // addLog("NEW seq=$seq tot=$fragTot w=$w h=$h q=$q")
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
