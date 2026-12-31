@@ -63,7 +63,9 @@ class RtspMjpegServer(
     private fun handleClient(socket: Socket) {
         val client = Client(socket)
         clients.add(client)
-        try { client.run() } catch (e: Exception) {
+        try {
+            client.run()
+        } catch (e: Exception) {
             Log.d(TAG, "client closed: ${e.message}")
         } finally {
             clients.remove(client)
@@ -72,7 +74,9 @@ class RtspMjpegServer(
     }
 
     inner class Client(private val socket: Socket) {
-        private val inp = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
+        private val inp = BufferedReader(
+            InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1)
+        )
         private val out = BufferedOutputStream(socket.getOutputStream())
         private val rtpSocket = DatagramSocket()
         private var clientRtpPort = 0
@@ -188,8 +192,59 @@ class RtspMjpegServer(
 
         private fun readJpegDims(jpeg: ByteArray): Pair<Int, Int> {
             var i = 2
-            while (i + 9 < jpeg.size) {
-                if ((jpeg[i].toInt() and 0xFF) != 0xFF) { i++; continue }
+            val limit = jpeg.size - 9
+            while (i < limit) {
+                if ((jpeg[i].toInt() and 0xFF) != 0xFF) {
+                    i += 1
+                    continue
+                }
                 val marker = jpeg[i + 1].toInt() and 0xFF
                 if (marker == 0xC0 || marker == 0xC2) {
-                    val h = ((jpeg[i + 5].toInt() and 0xFF) shl 8) or (jpeg[i +
+                    val h = ((jpeg[i + 5].toInt() and 0xFF) shl 8) or
+                            (jpeg[i + 6].toInt() and 0xFF)
+                    val w = ((jpeg[i + 7].toInt() and 0xFF) shl 8) or
+                            (jpeg[i + 8].toInt() and 0xFF)
+                    return Pair(w, h)
+                }
+                val len = ((jpeg[i + 2].toInt() and 0xFF) shl 8) or
+                          (jpeg[i + 3].toInt() and 0xFF)
+                i += 2 + len
+            }
+            return Pair(640, 360)
+        }
+
+        fun close() {
+            playing = false
+            try { socket.close() } catch (_: Exception) {}
+            try { rtpSocket.close() } catch (_: Exception) {}
+        }
+
+        private fun readRequest(): Request? {
+            val startLine = inp.readLine() ?: return null
+            if (startLine.isEmpty()) return null
+            val headers = HashMap<String, String>()
+            while (true) {
+                val line = inp.readLine() ?: return null
+                if (line.isEmpty()) break
+                val idx = line.indexOf(':')
+                if (idx > 0) {
+                    headers[line.substring(0, idx).trim().lowercase()] =
+                        line.substring(idx + 1).trim()
+                }
+            }
+            val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+            if (contentLength > 0) {
+                val body = CharArray(contentLength)
+                inp.read(body)
+            }
+            return Request(startLine, headers)
+        }
+
+        private fun send(s: String) {
+            out.write(s.toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+        }
+    }
+
+    data class Request(val startLine: String, val headers: Map<String, String>)
+}
