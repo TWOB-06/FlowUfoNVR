@@ -1,30 +1,237 @@
-private fun showPlayback() {
-    val files = recorder?.listFiles() ?: emptyList()
-    if (files.isEmpty()) {
-        Toast.makeText(this, "Belum ada rekaman", Toast.LENGTH_SHORT).show()
-        return
-    }
-    val names = files.map { it.name }.toTypedArray()
-    AlertDialog.Builder(this)
-        .setTitle("Pilih rekaman untuk diputar")
-        .setItems(names) { _, idx ->
-            val f = files[idx]
-            try {
-                val uri = androidx.core.content.FileProvider.getUriForFile(
-                    this,
-                    "${applicationId}.fileprovider",
-                    f
-                )
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "video/mp4")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+package com.example.flowufodvr
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
+import java.net.NetworkInterface
+
+class MainActivity : AppCompatActivity() {
+
+    private var receiver: FlowUfoReceiver? = null
+    private var rtspServer: RtspMjpegServer? = null
+    private var renderer: SurfaceRenderer? = null
+    private var recorder: RecordingService? = null
+    private lateinit var overlay: TextView
+    private lateinit var btnRecord: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val tabs = findViewById<TabLayout>(R.id.tabs)
+        val pager = findViewById<ViewPager2>(R.id.pager)
+
+        receiver = FlowUfoReceiver("192.168.169.1", 8800) { jpeg ->
+            renderer?.pushFrame(jpeg)
+            recorder?.writeFrame(jpeg)
+        }
+        receiver?.start()
+
+        rtspServer = RtspMjpegServer(8554) {
+            receiver?.latestFrame() ?: ByteArray(0)
+        }
+        rtspServer?.start()
+
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount(): Int = 2
+            override fun getItemViewType(position: Int): Int = position
+
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val inflater = LayoutInflater.from(parent.context)
+                return if (viewType == 0) {
+                    LiveHolder(inflater.inflate(R.layout.tab_live, parent, false))
+                } else {
+                    SettingsHolder(inflater.inflate(R.layout.tab_settings, parent, false))
                 }
-                startActivity(intent)
-            } catch (e: Exception) {
-                Toast.makeText(this,
-                    "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}",
-                    Toast.LENGTH_LONG).show()
+            }
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                if (holder is LiveHolder) {
+                    bindLive(holder)
+                } else if (holder is SettingsHolder) {
+                    bindSettings(holder)
+                }
             }
         }
-        .show()
+
+        pager.adapter = adapter
+        TabLayoutMediator(tabs, pager) { tab, position ->
+            tab.text = if (position == 0) "Live" else "Setting"
+        }.attach()
+
+        val savedOrient = SettingsStore.getOrientation(this)
+        applyOrientation(savedOrient)
+    }
+
+    private fun bindLive(holder: LiveHolder) {
+        val surfaceView: SurfaceView = holder.surface
+        renderer = SurfaceRenderer().also {
+            surfaceView.holder.addCallback(it)
+            it.scale = SettingsStore.getScale(this)
+        }
+        overlay = holder.overlay
+        btnRecord = holder.btnRecord
+        recorder = RecordingService(this)
+
+        overlay.text = "LIVE  |  RTSP: rtsp://${getIpAddress()}:8554/live"
+        btnRecord.setOnClickListener { toggleRecord() }
+        holder.btnPlayback.setOnClickListener { showPlayback() }
+    }
+
+    private fun toggleRecord() {
+        val r = recorder ?: return
+        if (r.recording) {
+            r.stop()
+            btnRecord.text = "● REC"
+            Toast.makeText(this, "Rekaman dihentikan", Toast.LENGTH_SHORT).show()
+        } else {
+            val ok = r.start()
+            if (ok) {
+                btnRecord.text = "■ STOP"
+                Toast.makeText(this, "Mulai merekam MP4", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Gagal mulai merekam", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showPlayback() {
+        val files = recorder?.listFiles() ?: emptyList()
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Belum ada rekaman", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = files.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih rekaman untuk diputar")
+            .setItems(names) { _, idx ->
+                val f = files[idx]
+                try {
+                    val uri = FileProvider.getUriForFile(
+                        this,
+                        "${applicationId}.fileprovider",
+                        f
+                    )
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "video/mp4")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .show()
+    }
+
+    private fun bindSettings(holder: SettingsHolder) {
+        val scaleVal = SettingsStore.getScale(this)
+        val options = arrayOf("640×360 (asli)", "480×270", "320×180", "240×135")
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            options
+        )
+        holder.scaleSpinner.adapter = adapter
+        holder.scaleSpinner.setSelection((scaleVal - 1).coerceIn(0, 3))
+
+        when (SettingsStore.getOrientation(this)) {
+            "portrait" -> holder.radioPortrait.isChecked = true
+            "landscape" -> holder.radioLandscape.isChecked = true
+            else -> holder.radioAuto.isChecked = true
+        }
+
+        holder.inputUrls.setText(SettingsStore.getInputUrls(this))
+
+        holder.btnSave.setOnClickListener {
+            val scale = holder.scaleSpinner.selectedItemPosition + 1
+            SettingsStore.setScale(this, scale)
+            renderer?.scale = scale
+
+            val orient = when {
+                holder.radioPortrait.isChecked -> "portrait"
+                holder.radioLandscape.isChecked -> "landscape"
+                else -> "auto"
+            }
+            SettingsStore.setOrientation(this, orient)
+            applyOrientation(orient)
+
+            SettingsStore.setInputUrls(this, holder.inputUrls.text.toString())
+            Toast.makeText(this, "Setting disimpan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyOrientation(mode: String) {
+        requestedOrientation = when (mode) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun getIpAddress(): String {
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    val host = addr.hostAddress ?: continue
+                    if (!addr.isLoopbackAddress && !addr.isLinkLocalAddress && !host.contains(":")) {
+                        return host
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return "127.0.0.1"
+    }
+
+    override fun onDestroy() {
+        rtspServer?.stop()
+        receiver?.stop()
+        recorder?.stop()
+        super.onDestroy()
+    }
+
+    class LiveHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val surface: SurfaceView = v.findViewById(R.id.surface)
+        val overlay: TextView = v.findViewById(R.id.overlay)
+        val btnRecord: Button = v.findViewById(R.id.btnRecord)
+        val btnPlayback: Button = v.findViewById(R.id.btnPlayback)
+    }
+
+    class SettingsHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val orientationGroup: RadioGroup = v.findViewById(R.id.orientationGroup)
+        val radioPortrait: RadioButton = v.findViewById(R.id.radioPortrait)
+        val radioLandscape: RadioButton = v.findViewById(R.id.radioLandscape)
+        val radioAuto: RadioButton = v.findViewById(R.id.radioAuto)
+        val scaleSpinner: Spinner = v.findViewById(R.id.scaleSpinner)
+        val inputUrls: EditText = v.findViewById(R.id.inputUrls)
+        val btnSave: Button = v.findViewById(R.id.btnSaveSettings)
+    }
 }
