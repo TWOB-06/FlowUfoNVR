@@ -5,6 +5,7 @@
     android:layout_height="match_parent"
     android:background="#000">
 
+    <!-- Area video utama -->
     <FrameLayout
         android:id="@+id/videoContainer"
         android:layout_width="match_parent"
@@ -28,13 +29,16 @@
             android:text="Memulai..."/>
     </FrameLayout>
 
+    <!-- Preview URL tambahan (di tengah/bawah video) -->
     <LinearLayout
         android:id="@+id/extraPreviewContainer"
         android:orientation="vertical"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="0.5"
         android:background="#111"/>
 
+    <!-- Tombol di paling bawah layar -->
     <LinearLayout
         android:orientation="horizontal"
         android:layout_width="match_parent"
