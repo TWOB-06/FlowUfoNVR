@@ -2,6 +2,8 @@ package com.example.flowufodvr
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.RectF
 import android.view.SurfaceHolder
 import java.util.concurrent.atomic.AtomicReference
 
@@ -25,7 +27,7 @@ class SurfaceRenderer : SurfaceHolder.Callback {
                         val bmp = decode(j) ?: continue
                         val canvas = holder.lockCanvas() ?: continue
                         try {
-                            canvas.drawBitmap(bmp, 0f, 0f, null)
+                            drawStretched(canvas.width, canvas.height, bmp, canvas)
                         } finally {
                             holder.unlockCanvasAndPost(canvas)
                         }
@@ -43,6 +45,14 @@ class SurfaceRenderer : SurfaceHolder.Callback {
             inSampleSize = scale.coerceIn(1, 4)
         }
         return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+    }
+
+    private fun drawStretched(cw: Int, ch: Int, bmp: Bitmap, canvas: android.graphics.Canvas) {
+        val src = RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+        val dst = RectF(0f, 0f, cw.toFloat(), ch.toFloat())
+        val matrix = Matrix()
+        matrix.setRectToRect(src, dst, Matrix.ScaleToFit.FILL)
+        canvas.drawBitmap(bmp, matrix, null)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
