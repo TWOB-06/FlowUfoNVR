@@ -17,7 +17,7 @@ class MiniWebServer(
     private var ws: WsServer? = null
 
     fun start() {
-        http = HttpServer(httpPort).also { it.start() }
+        http = HttpServer(httpPort, provider).also { it.start() }
         ws = WsServer(wsPort, provider).also { it.start() }
     }
 
@@ -26,44 +26,40 @@ class MiniWebServer(
         try { ws?.stop(1000) } catch (_: Exception) {}
     }
 
-    // ── HTTP server (halaman + snapshot) ─────────────────────
-    private class HttpServer(port: Int) : NanoHTTPD(port) {
+    private class HttpServer(
+        port: Int,
+        private val provider: () -> ByteArray
+    ) : NanoHTTPD(port) {
         override fun serve(session: IHTTPSession): Response {
             return when (session.uri) {
-                "/" -> newFixedLengthResponse(
-                    Response.Status.OK, "text/html",
-                    HTML
-                )
+                "/" -> newFixedLengthResponse(Response.Status.OK, "text/html", HTML)
                 "/snapshot" -> {
-                    val j = (this@MiniWebServer_holder_provider)()
-                    newFixedLengthResponse(Response.Status.OK, "text/plain", "")
+                    val j = provider()
+                    if (j.isEmpty())
+                        newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "")
+                    else
+                        newFixedLengthResponse(
+                            Response.Status.OK, "image/jpeg",
+                            ByteArrayInputStream(j), j.size.toLong()
+                        )
                 }
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "not found")
             }
         }
     }
 
-    // placeholder supaya compiler tidak komplain; tidak dipakai
-    private val MiniWebServer_holder_provider: () -> ByteArray = { ByteArray(0) }
-
-    // ── WebSocket server (stream biner) ──────────────────────
     private class WsServer(
         port: Int,
         private val provider: () -> ByteArray
     ) : WebSocketServer(InetSocketAddress(port)) {
 
         override fun onOpen(conn: WebSocket, handshake: ClientHandshake) {}
-
         override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {}
-
         override fun onMessage(conn: WebSocket, message: String) {}
-
         override fun onMessage(conn: WebSocket, message: ByteBuffer) {}
-
         override fun onError(conn: WebSocket?, ex: Exception?) {}
 
         override fun onStart() {
-            // Kirim frame terbaru ke semua klien yang terbuka
             Thread {
                 var lastJpeg: ByteArray? = null
                 while (true) {
@@ -109,7 +105,7 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 let ws;
-let lastTime = 0, frames = 0, fps = 0;
+let lastTime = performance.now(), frames = 0;
 let pending = false;
 let lastBinary = null;
 
@@ -118,7 +114,7 @@ function connect() {
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => { statusEl.textContent = 'Terhubung'; };
     ws.onclose = () => { statusEl.textContent = 'Terputus — reconnect...'; setTimeout(connect, 1000); };
-    ws.onerror = (e) => { statusEl.textContent = 'Error'; };
+    ws.onerror = () => { statusEl.textContent = 'Error'; };
     ws.onmessage = (e) => {
         lastBinary = e.data;
         draw();
@@ -139,10 +135,9 @@ function draw() {
         frames++;
         const now = performance.now();
         if (now - lastTime >= 1000) {
-            fps = frames;
+            statusEl.textContent = frames + ' fps';
             frames = 0;
             lastTime = now;
-            statusEl.textContent = fps + ' fps';
         }
         if (lastBinary) draw();
     }).catch(() => { pending = false; });
