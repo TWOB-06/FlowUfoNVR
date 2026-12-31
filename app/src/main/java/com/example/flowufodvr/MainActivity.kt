@@ -123,12 +123,8 @@ class MainActivity : AppCompatActivity() {
         val r = recorder ?: return
         if (manualRecordActive) {
             manualRecordActive = false
-            if (activityRecording) {
-                activityRecording = false
-                r.stop()
-            } else {
-                r.stop()
-            }
+            activityRecording = false
+            r.stop()
             btnRecord.text = "● REC"
             Toast.makeText(this, "Rekaman manual dihentikan", Toast.LENGTH_SHORT).show()
         } else {
@@ -232,28 +228,57 @@ class MainActivity : AppCompatActivity() {
         }
         val names = files.map { it.name }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Pilih rekaman untuk diputar")
+            .setTitle("Pilih rekaman")
             .setItems(names) { _, idx ->
-                val f = files[idx]
-                try {
-                    val uri = FileProvider.getUriForFile(
-                        this,
-                        "${packageName}.fileprovider",
-                        f
-                    )
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "video/mp4")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    startActivity(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this,
-                        "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                showFileDialog(files[idx])
+            }
+            .setPositiveButton("Tutup", null)
+            .show()
+    }
+
+    private fun showFileDialog(f: java.io.File) {
+        AlertDialog.Builder(this)
+            .setTitle(f.name)
+            .setItems(arrayOf("▶ Putar", "🗑 Hapus")) { _, which ->
+                when (which) {
+                    0 -> playFile(f)
+                    1 -> deleteFile(f)
                 }
             }
+            .show()
+    }
+
+    private fun playFile(f: java.io.File) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                f
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/mp4")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Gagal membuka: ${e.message}\nFile: ${f.absolutePath}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun deleteFile(f: java.io.File) {
+        AlertDialog.Builder(this)
+            .setTitle("Hapus rekaman?")
+            .setMessage(f.name)
+            .setPositiveButton("Hapus") { _, _ ->
+                val ok = f.delete()
+                if (ok) Toast.makeText(this, "Dihapus", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "Gagal menghapus", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
             .show()
     }
 
@@ -319,7 +344,7 @@ class MainActivity : AppCompatActivity() {
         val lp = videoContainer.layoutParams
         if (isPortrait) {
             val screenH = resources.displayMetrics.heightPixels
-            lp.height = (screenH * 0.5f).toInt()
+            lp.height = (screenH * 0.45f).toInt()
             (lp as? LinearLayout.LayoutParams)?.weight = 0f
         } else {
             lp.height = 0
