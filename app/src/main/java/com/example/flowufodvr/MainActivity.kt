@@ -2,6 +2,7 @@ package com.example.flowufodvr
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.SurfaceView
@@ -9,7 +10,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
@@ -32,6 +35,12 @@ class MainActivity : AppCompatActivity() {
     private var recorder: RecordingService? = null
     private lateinit var overlay: TextView
     private lateinit var btnRecord: Button
+    private lateinit var videoContainer: FrameLayout
+    private var manualRecordActive = false
+    private var recordOnActivity = false
+    private var sensitivity = 15
+    private var lastFrameBytes: ByteArray? = null
+    private var activityRecording = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,9 +49,12 @@ class MainActivity : AppCompatActivity() {
         val tabs = findViewById<TabLayout>(R.id.tabs)
         val pager = findViewById<ViewPager2>(R.id.pager)
 
+        recordOnActivity = SettingsStore.getRecordOnActivity(this)
+        sensitivity = SettingsStore.getSensitivity(this)
+
         receiver = FlowUfoReceiver("192.168.169.1", 8800) { jpeg ->
             renderer?.pushFrame(jpeg)
-            recorder?.writeFrame(jpeg)
+            handleFrameForActivity(jpeg)
         }
         receiver?.start()
 
@@ -79,10 +91,12 @@ class MainActivity : AppCompatActivity() {
         }.attach()
 
         applyOrientation(SettingsStore.getOrientation(this))
+        applyPortraitLayout()
     }
 
     private fun bindLive(holder: LiveHolder) {
         val surfaceView: SurfaceView = holder.surface
+        videoContainer = holder.videoContainer
         renderer = SurfaceRenderer().also {
             surfaceView.holder.addCallback(it)
             it.scale = SettingsStore.getScale(this)
@@ -94,23 +108,93 @@ class MainActivity : AppCompatActivity() {
         overlay.text = "LIVE  |  RTSP: rtsp://${getIpAddress()}:8554/live"
         btnRecord.setOnClickListener { toggleRecord() }
         holder.btnPlayback.setOnClickListener { showPlayback() }
+        applyPortraitLayout()
     }
 
     private fun toggleRecord() {
         val r = recorder ?: return
-        if (r.recording) {
+        if (manualRecordActive) {
+            manualRecordActive = false
+            activityRecording = false
             r.stop()
             btnRecord.text = "● REC"
-            Toast.makeText(this, "Rekaman dihentikan", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Rekaman manual dihentikan", Toast.LENGTH_SHORT).show()
         } else {
+            manualRecordActive = true
             val ok = r.start()
             if (ok) {
                 btnRecord.text = "■ STOP"
-                Toast.makeText(this, "Mulai merekam MP4", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Mulai merekam (manual)", Toast.LENGTH_SHORT).show()
             } else {
+                manualRecordActive = false
                 Toast.makeText(this, "Gagal mulai merekam", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun handleFrameForActivity(jpeg: ByteArray) {
+        if (manualRecordActive) {
+            recorder?.writeFrame(jpeg)
+            return
+        }
+        if (!recordOnActivity) {
+            if (activityRecording) {
+                activityRecording = false
+                recorder?.stop()
+                runOnUiThread { btnRecord.text = "● REC" }
+            }
+            return
+        }
+        val change = frameChangePercent(jpeg)
+        if (change > sensitivity) {
+            if (!activityRecording) {
+                val ok = recorder?.start() ?: false
+                if (ok) {
+                    activityRecording = true
+                    runOnUiThread { btnRecord.text = "■ REC (AUTO)" }
+                }
+            }
+            recorder?.writeFrame(jpeg)
+        }
+    }
+
+    private var prevSmall: ByteArray? = null
+
+    private fun frameChangePercent(jpeg: ByteArray): Int {
+        val small = downsampleSignature(jpeg)
+        val prev = prevSmall
+        prevSmall = small
+        if (prev == null || prev.size != small.size) return 100
+        var diff = 0
+        for (i in small.indices) {
+            val d = (small[i].toInt() and 0xFF) - (prev[i].toInt() and 0xFF)
+            diff += if (d < 0) -d else d
+        }
+        val maxDiff = small.size * 255
+        return if (maxDiff == 0) 0 else (diff * 100 / maxDiff)
+    }
+
+    private fun downsampleSignature(jpeg: ByteArray): ByteArray {
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = 16
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts)
+            ?: return ByteArray(0)
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        val out = ByteArray(pixels.size)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            out[i] = ((r + g + b) / 3).toByte()
+        }
+        return out
     }
 
     private fun showPlayback() {
@@ -163,6 +247,8 @@ class MainActivity : AppCompatActivity() {
             else -> holder.radioAuto.isChecked = true
         }
 
+        holder.cbRecordOnActivity.isChecked = SettingsStore.getRecordOnActivity(this)
+        holder.etSensitivity.setText(SettingsStore.getSensitivity(this).toString())
         holder.inputUrls.setText(SettingsStore.getInputUrls(this))
 
         holder.btnSave.setOnClickListener {
@@ -177,6 +263,15 @@ class MainActivity : AppCompatActivity() {
             }
             SettingsStore.setOrientation(this, orient)
             applyOrientation(orient)
+            applyPortraitLayout()
+
+            val roa = holder.cbRecordOnActivity.isChecked
+            recordOnActivity = roa
+            SettingsStore.setRecordOnActivity(this, roa)
+
+            val sens = holder.etSensitivity.text.toString().toIntOrNull() ?: 15
+            sensitivity = sens.coerceIn(1, 100)
+            SettingsStore.setSensitivity(this, sensitivity)
 
             SettingsStore.setInputUrls(this, holder.inputUrls.text.toString())
             Toast.makeText(this, "Setting disimpan", Toast.LENGTH_SHORT).show()
@@ -189,6 +284,26 @@ class MainActivity : AppCompatActivity() {
             "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    private fun applyPortraitLayout() {
+        if (!::videoContainer.isInitialized) return
+        val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val lp = videoContainer.layoutParams
+        if (isPortrait) {
+            val w = resources.displayMetrics.widthPixels
+            val h = (w * 9 / 16)
+            lp.height = h
+        } else {
+            lp.height = 0
+            (lp as? android.widget.LinearLayout.LayoutParams)?.weight = 1f
+        }
+        videoContainer.layoutParams = lp
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyPortraitLayout()
     }
 
     private fun getIpAddress(): String {
@@ -218,6 +333,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     class LiveHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val videoContainer: FrameLayout = v.findViewById(R.id.videoContainer)
         val surface: SurfaceView = v.findViewById(R.id.surface)
         val overlay: TextView = v.findViewById(R.id.overlay)
         val btnRecord: Button = v.findViewById(R.id.btnRecord)
@@ -230,6 +346,8 @@ class MainActivity : AppCompatActivity() {
         val radioLandscape: RadioButton = v.findViewById(R.id.radioLandscape)
         val radioAuto: RadioButton = v.findViewById(R.id.radioAuto)
         val scaleSpinner: Spinner = v.findViewById(R.id.scaleSpinner)
+        val cbRecordOnActivity: CheckBox = v.findViewById(R.id.cbRecordOnActivity)
+        val etSensitivity: EditText = v.findViewById(R.id.etSensitivity)
         val inputUrls: EditText = v.findViewById(R.id.inputUrls)
         val btnSave: Button = v.findViewById(R.id.btnSaveSettings)
     }
