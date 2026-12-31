@@ -1,18 +1,16 @@
 package com.example.flowufodvr
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.SurfaceView
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import java.io.File
+import java.net.NetworkInterface
 
 class MainActivity : AppCompatActivity() {
 
@@ -27,7 +25,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val surfaceView = findViewById<android.view.SurfaceView>(R.id.surface)
+        val surfaceView = findViewById<SurfaceView>(R.id.surface)
         overlay = findViewById(R.id.overlay)
         btnRecord = findViewById(R.id.btnRecord)
 
@@ -47,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         }
         rtspServer?.start()
 
-        overlay.text = "LIVE  |  RTSP: rtsp://<IP-HP>:8554/live  |  rekaman: ${recorder?.listFiles()?.size ?: 0}"
+        overlay.text = "LIVE  |  RTSP: rtsp://${getIpAddress()}:8554/live  |  rekaman: ${recorder?.listFiles()?.size ?: 0}"
 
         btnRecord.setOnClickListener {
             val r = recorder ?: return@setOnClickListener
@@ -111,11 +109,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun getIpAddress(): String {
         try {
-            val ex = networkInterfaces
-            for (n in ex) {
-                for (ia in n.inetAddresses) {
-                    if (!ia.isLoopbackAddress && !ia.isLinkLocalAddress && ia.hostAddress?.contains(":") == false) {
-                        return ia.hostAddress ?: "127.0.0.1"
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    val host = addr.hostAddress ?: continue
+                    if (!addr.isLoopbackAddress && !addr.isLinkLocalAddress && !host.contains(":")) {
+                        return host
                     }
                 }
             }
