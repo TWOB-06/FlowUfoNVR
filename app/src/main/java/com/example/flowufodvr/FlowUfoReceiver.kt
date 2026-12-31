@@ -10,19 +10,11 @@ import java.util.concurrent.atomic.AtomicReference
 class FlowUfoReceiver(
     private val droneIp: String = "192.168.169.1",
     private val dronePort: Int = 8800,
-    private val onFrame: (ByteArray) -> Unit
+    val onFrame: (ByteArray) -> Unit
 ) {
     private val frameRef = AtomicReference<ByteArray>(ByteArray(0))
     @Volatile private var running = true
     private var socket: DatagramSocket? = null
-
-    // Log dimatikan sementara (dikomentari). Jika perlu debug, hapus tanda //.
-    val debugLines: List<String> get() = emptyList()
-    // private val logLines = java.util.Collections.synchronizedList(ArrayList<String>())
-    // private fun addLog(line: String) {
-    //     if (logLines.size > 15) logLines.removeAt(0)
-    //     logLines.add(line)
-    // }
 
     fun latestFrame(): ByteArray = frameRef.get()
 
@@ -93,7 +85,6 @@ class FlowUfoReceiver(
                                     continue
                                 }
                                 slots[idx] = Slot(seq = seq, total = fragTot, w = w, h = h, q = q)
-                                // addLog("NEW seq=$seq tot=$fragTot w=$w h=$h q=$q")
                             }
                             slots[idx].frags[fragIdx] = payload
                             if (slots[idx].frags.size == slots[idx].total) {
