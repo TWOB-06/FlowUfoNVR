@@ -22,7 +22,7 @@ class MainActivity : AppCompatActivity() {
         receiver?.start()
 
         server = MiniWebServer(8080) { receiver?.latestFrame() ?: ByteArray(0) }
-        server?.setScale(3) // default 320x180
+        server?.scale = 3 // default 320x180
 
         try {
             server?.start()
