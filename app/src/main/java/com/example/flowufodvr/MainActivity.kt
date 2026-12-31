@@ -1,14 +1,20 @@
 package com.example.flowufodvr
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.SurfaceView
-import android.widget.Button
-import android.widget.TextView
-import android.widget.Toast
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
 import java.io.File
 import java.net.NetworkInterface
 
@@ -20,19 +26,14 @@ class MainActivity : AppCompatActivity() {
     private var recorder: RecordingService? = null
     private lateinit var overlay: TextView
     private lateinit var btnRecord: Button
+    private var currentScale = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val surfaceView = findViewById<SurfaceView>(R.id.surface)
-        overlay = findViewById(R.id.overlay)
-        btnRecord = findViewById(R.id.btnRecord)
-
-        renderer = SurfaceRenderer().also {
-            surfaceView.holder.addCallback(it)
-        }
-        recorder = RecordingService(this)
+        val tabs = findViewById<TabLayout>(R.id.tabs)
+        val pager = findViewById<ViewPager2>(R.id.pager)
 
         receiver = FlowUfoReceiver("192.168.169.1", 8800) { jpeg ->
             renderer?.pushFrame(jpeg)
@@ -45,27 +46,56 @@ class MainActivity : AppCompatActivity() {
         }
         rtspServer?.start()
 
-        overlay.text = "LIVE  |  RTSP: rtsp://${getIpAddress()}:8554/live  |  rekaman: ${recorder?.listFiles()?.size ?: 0}"
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount(): Int = 2
+            override fun getItemViewType(position: Int): Int = position
 
-        btnRecord.setOnClickListener {
-            val r = recorder ?: return@setOnClickListener
-            if (r.recording) {
-                r.stop()
-                btnRecord.text = "● REC"
-                Toast.makeText(this, "Rekaman dihentikan", Toast.LENGTH_SHORT).show()
-            } else {
-                r.start()
-                btnRecord.text = "■ STOP"
-                Toast.makeText(this, "Mulai merekam", Toast.LENGTH_SHORT).show()
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val inflater = LayoutInflater.from(parent.context)
+                return if (viewType == 0) {
+                    val v = inflater.inflate(R.layout.tab_live, parent, false)
+                    LiveHolder(v)
+                } else {
+                    val v = inflater.inflate(R.layout.tab_settings, parent, false)
+                    SettingsHolder(v)
+                }
+            }
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                if (holder is LiveHolder) {
+                    val surfaceView = holder.surface
+                    renderer = SurfaceRenderer().also {
+                        surfaceView.holder.addCallback(it)
+                    }
+                    overlay = holder.overlay
+                    btnRecord = holder.btnRecord
+                    recorder = RecordingService(this@MainActivity)
+
+                    overlay.text = "LIVE  |  RTSP: rtsp://${getIpAddress()}:8554/live"
+                    btnRecord.setOnClickListener { toggleRecord() }
+                    holder.btnPlayback.setOnClickListener { showPlayback() }
+                } else if (holder is SettingsHolder) {
+                    bindSettings(holder)
+                }
             }
         }
 
-        findViewById<Button>(R.id.btnPlayback).setOnClickListener {
-            showPlayback()
-        }
+        pager.adapter = adapter
+        TabLayoutMediator(tabs, pager) { tab, position ->
+            tab.text = if (position == 0) "Live" else "Setting"
+        }.attach()
+    }
 
-        findViewById<Button>(R.id.btnInputs).setOnClickListener {
-            showInputs()
+    private fun toggleRecord() {
+        val r = recorder ?: return
+        if (r.recording) {
+            r.stop()
+            btnRecord.text = "● REC"
+            Toast.makeText(this, "Rekaman dihentikan", Toast.LENGTH_SHORT).show()
+        } else {
+            r.start()
+            btnRecord.text = "■ STOP"
+            Toast.makeText(this, "Mulai merekam MP4", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -81,7 +111,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(names) { _, idx ->
                 val f = files[idx]
                 val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(Uri.fromFile(f), "video/x-motion-jpeg")
+                    setDataAndType(Uri.fromFile(f), "video/mp4")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 try {
@@ -93,18 +123,46 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showInputs() {
-        val current = "192.168.169.1:8800"
-        val url = "rtsp://${getIpAddress()}:8554/live"
-        AlertDialog.Builder(this)
-            .setTitle("Input & Stream")
-            .setMessage(
-                "Kamera FLOW: $current\n" +
-                "RTSP URL: $url\n\n" +
-                "Anda bisa mendaftarkan URL ini di NVR apa pun (VLC, TinyCam, Frigate, Shinobi, dsb)."
-            )
-            .setPositiveButton("OK", null)
-            .show()
+    private fun bindSettings(holder: SettingsHolder) {
+        val ctx = this
+        val scaleVal = SettingsStore.getScale(ctx)
+        currentScale = scaleVal
+        val options = arrayOf("640×360 (asli)", "480×270", "320×180", "240×135")
+        val adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, options)
+        holder.scaleSpinner.adapter = adapter
+        holder.scaleSpinner.setSelection((scaleVal - 1).coerceIn(0, 3))
+
+        val orient = SettingsStore.getOrientation(ctx)
+        when (orient) {
+            "portrait" -> holder.radioPortrait.isChecked = true
+            "landscape" -> holder.radioLandscape.isChecked = true
+            else -> holder.radioAuto.isChecked = true
+        }
+
+        holder.inputUrls.setText(SettingsStore.getInputUrls(ctx))
+
+        holder.btnSave.setOnClickListener {
+            val scale = holder.scaleSpinner.selectedItemPosition + 1
+            SettingsStore.setScale(ctx, scale)
+            renderer?.scale = scale
+            val orientChoice = when {
+                holder.radioPortrait.isChecked -> "portrait"
+                holder.radioLandscape.isChecked -> "landscape"
+                else -> "auto"
+            }
+            SettingsStore.setOrientation(ctx, orientChoice)
+            applyOrientation(orientChoice)
+            SettingsStore.setInputUrls(ctx, holder.inputUrls.text.toString())
+            Toast.makeText(ctx, "Setting disimpan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyOrientation(mode: String) {
+        requestedOrientation = when (mode) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     private fun getIpAddress(): String {
@@ -131,5 +189,22 @@ class MainActivity : AppCompatActivity() {
         receiver?.stop()
         recorder?.stop()
         super.onDestroy()
+    }
+
+    class LiveHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val surface: SurfaceView = v.findViewById(R.id.surface)
+        val overlay: TextView = v.findViewById(R.id.overlay)
+        val btnRecord: Button = v.findViewById(R.id.btnRecord)
+        val btnPlayback: Button = v.findViewById(R.id.btnPlayback)
+    }
+
+    class SettingsHolder(v: View) : RecyclerView.ViewHolder(v) {
+        val orientationGroup: RadioGroup = v.findViewById(R.id.orientationGroup)
+        val radioPortrait: RadioButton = v.findViewById(R.id.radioPortrait)
+        val radioLandscape: RadioButton = v.findViewById(R.id.radioLandscape)
+        val radioAuto: RadioButton = v.findViewById(R.id.radioAuto)
+        val scaleSpinner: Spinner = v.findViewById(R.id.scaleSpinner)
+        val inputUrls: EditText = v.findViewById(R.id.inputUrls)
+        val btnSave: Button = v.findViewById(R.id.btnSaveSettings)
     }
 }
