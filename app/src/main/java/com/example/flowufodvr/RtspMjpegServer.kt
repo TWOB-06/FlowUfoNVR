@@ -6,16 +6,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 
-/**
- * RTSP 1.0 server minimal untuk stream MJPEG.
- * URL: rtsp://<ip>:8554/live
- * RTP payload type 26 (JPEG), RFC 2435, dengan fragmentasi agar frame > MTU bisa diputar.
- */
 class RtspMjpegServer(
     private val port: Int = 8554,
     private val frameProvider: () -> ByteArray
@@ -41,14 +35,13 @@ class RtspMjpegServer(
         }.apply { isDaemon = true; name = "RtspAccept"; start() }
 
         Thread {
-            var seq = 0
             var ts = 0
             while (running) {
                 try {
                     val frame = frameProvider()
                     if (frame.isNotEmpty()) {
                         for (c in clients) {
-                            if (c.playing) c.sendMjpegRtpFragmented(frame, seq)
+                            if (c.playing) c.sendMjpegRtpFragmented(frame)
                         }
                         ts += 3600
                     }
@@ -87,7 +80,6 @@ class RtspMjpegServer(
         @Volatile var playing = false
         private var rtpSeq = 0
         private var rtpTs = 0
-        private var lastJpegSize = 0
 
         fun run() {
             while (running && !socket.isClosed) {
@@ -149,34 +141,18 @@ class RtspMjpegServer(
                    "a=control:*\r\n"
         }
 
-        /**
-         * Kirim 1 frame JPEG sebagai RTP, difragmentasi agar tiap paket <= 1400 byte.
-         * Header RFC 2435: 8 byte.
-         *   type_specific (1)
-         *   fragment_offset (3, big-endian)
-         *   type (1)  -> 0 = 4:2:2, 1 = 4:2:0, lihat tabel RFC
-         *   q (1)     -> 0..99 atau 255 (default)
-         *   width (1) -> lebar / 8
-         *   height (1)-> tinggi / 8
-         */
-        fun sendMjpegRtpFragmented(jpeg: ByteArray, frameTs: Int) {
+        fun sendMjpegRtpFragmented(jpeg: ByteArray) {
             if (clientRtpPort == 0 || jpeg.isEmpty()) return
             try {
                 val addr = socket.inetAddress
                 val maxPayload = 1400
-                // JPEG header 8 byte
                 val jpegHeader = ByteArray(8)
-                // type_specific
                 jpegHeader[0] = 0
-                // fragment_offset diisi per fragmen (bytes 1..3)
-                // type: 0 = 4:2:2 (untuk 4:4:4, banyak decoder toleran; set 0)
                 jpegHeader[4] = 0
-                // q
                 jpegHeader[5] = 50
-                // width/8 dan height/8 — diisi dari dimensi sebenarnya
                 val dims = readJpegDims(jpeg)
-                jpegHeader[6] = (dims.first / 8).toByte()
-                jpegHeader[7] = (dims.second / 8).toByte()
+                jpegHeader[6] = (dims.first / 8).coerceIn(0, 255).toByte()
+                jpegHeader[7] = (dims.second / 8).coerceIn(0, 255).toByte()
 
                 var offset = 0
                 val total = jpeg.size
@@ -185,9 +161,8 @@ class RtspMjpegServer(
                 while (offset < total) {
                     val chunkSize = minOf(maxPayload, total - offset)
                     val pkt = ByteArray(12 + 8 + chunkSize)
-                    // RTP header
-                    pkt[0] = 0x80.toByte()                 // V=2
-                    pkt[1] = 26                            // PT=26
+                    pkt[0] = 0x80.toByte()
+                    pkt[1] = 26
                     pkt[2] = ((baseSeq shr 8) and 0xFF).toByte()
                     pkt[3] = (baseSeq and 0xFF).toByte()
                     pkt[4] = ((baseTs shr 24) and 0xFF).toByte()
@@ -196,79 +171,25 @@ class RtspMjpegServer(
                     pkt[7] = (baseTs and 0xFF).toByte()
                     pkt[8] = 0x12; pkt[9] = 0x34.toByte(); pkt[10] = 0x56; pkt[11] = 0x78
 
-                    // JPEG header (8 byte)
                     System.arraycopy(jpegHeader, 0, pkt, 12, 8)
-                    // fragment_offset (3 byte)
-                    val fo = (offset shr 16) and 0xFF
-                    val fo2 = (offset shr 8) and 0xFF
-                    val fo3 = offset and 0xFF
-                    pkt[13] = fo.toByte()
-                    pkt[14] = fo2.toByte()
-                    pkt[15] = fo3.toByte()
+                    pkt[13] = ((offset shr 16) and 0xFF).toByte()
+                    pkt[14] = ((offset shr 8) and 0xFF).toByte()
+                    pkt[15] = (offset and 0xFF).toByte()
 
-                    // payload
                     System.arraycopy(jpeg, offset, pkt, 20, chunkSize)
-
-                    val dgram = DatagramPacket(pkt, pkt.size, addr, clientRtpPort)
-                    rtpSocket.send(dgram)
+                    rtpSocket.send(DatagramPacket(pkt, pkt.size, addr, clientRtpPort))
 
                     offset += chunkSize
                     rtpSeq = (rtpSeq + 1) and 0xFFFF
                 }
-                // Update timestamp setelah satu frame
-                rtpTs = (rtpTs + 3600) and 0xFFFFFFFF.toInt()
+                rtpTs += 3600
             } catch (_: Exception) {}
         }
 
         private fun readJpegDims(jpeg: ByteArray): Pair<Int, Int> {
-            // Scan marker SOF0/SOF2
             var i = 2
             while (i + 9 < jpeg.size) {
-                if (jpeg[i].toInt() and 0xFF != 0xFF) { i++; continue }
+                if ((jpeg[i].toInt() and 0xFF) != 0xFF) { i++; continue }
                 val marker = jpeg[i + 1].toInt() and 0xFF
                 if (marker == 0xC0 || marker == 0xC2) {
-                    val h = ((jpeg[i + 5].toInt() and 0xFF) shl 8) or (jpeg[i + 6].toInt() and 0xFF)
-                    val w = ((jpeg[i + 7].toInt() and 0xFF) shl 8) or (jpeg[i + 8].toInt() and 0xFF)
-                    return Pair(w, h)
-                }
-                val len = ((jpeg[i + 2].toInt() and 0xFF) shl 8) or (jpeg[i + 3].toInt() and 0xFF)
-                i += 2 + len
-            }
-            return Pair(640, 360)
-        }
-
-        fun close() {
-            playing = false
-            try { socket.close() } catch (_: Exception) {}
-            try { rtpSocket.close() } catch (_: Exception) {}
-        }
-
-        private fun readRequest(): Request? {
-            val startLine = inp.readLine() ?: return null
-            if (startLine.isEmpty()) return null
-            val headers = HashMap<String, String>()
-            while (true) {
-                val line = inp.readLine() ?: return null
-                if (line.isEmpty()) break
-                val idx = line.indexOf(':')
-                if (idx > 0) {
-                    headers[line.substring(0, idx).trim().lowercase()] =
-                        line.substring(idx + 1).trim()
-                }
-            }
-            val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
-            if (contentLength > 0) {
-                val body = CharArray(contentLength)
-                inp.read(body)
-            }
-            return Request(startLine, headers)
-        }
-
-        private fun send(s: String) {
-            out.write(s.toByteArray(Charsets.ISO_8859_1))
-            out.flush()
-        }
-    }
-
-    data class Request(val startLine: String, val headers: Map<String, String>)
-}
+                    val h = ((jpeg[i + 5].toInt() and 0xFF) shl 8) or (jpeg[i +
