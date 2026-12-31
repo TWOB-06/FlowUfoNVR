@@ -61,7 +61,7 @@ class MiniWebServer(
                     pipeOut.write(j)
                     pipeOut.write("\r\n".toByteArray())
                     pipeOut.flush()
-                    Thread.sleep(16)   // ~60 fps, lebih cepat dari sebelumnya 66 ms
+                    Thread.sleep(33)   // 16=60fps, 33=30fps lebih kecil lebih boros cpu
                 }
             } catch (_: Exception) {
             } finally {
