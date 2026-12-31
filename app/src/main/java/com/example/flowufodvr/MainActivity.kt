@@ -21,13 +21,8 @@ class MainActivity : AppCompatActivity() {
         receiver = FlowUfoReceiver { }
         receiver?.start()
 
-        server = MiniWebServer(
-            httpPort = 8080,
-            wsPort = 8081
-        ) { receiver?.latestFrame() ?: ByteArray(0) }
-
-        // Default ketajaman: 320x180 (skala 3) agar responsif
-        server?.setScale(3)
+        server = MiniWebServer(8080) { receiver?.latestFrame() ?: ByteArray(0) }
+        server?.setScale(3) // default 320x180
 
         try {
             server?.start()
@@ -36,7 +31,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        status.text = "Server aktif. Pilih ketajaman di halaman web."
+        status.text = "Server aktif. Pilih ketajaman di bawah video."
         urlText.text = "http://127.0.0.1:8080"
 
         web.settings.javaScriptEnabled = true
