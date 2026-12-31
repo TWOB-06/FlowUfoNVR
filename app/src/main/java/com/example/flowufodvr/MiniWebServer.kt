@@ -2,7 +2,9 @@ package com.example.flowufodvr
 
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
-import java.io.OutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MiniWebServer(
     port: Int,
@@ -40,34 +42,39 @@ class MiniWebServer(
     }
 
     private fun streamMjpeg(): Response {
-        return object : ChunkedResponse(
-            Response.Status.OK,
-            "multipart/x-mixed-replace; boundary=frame",
-            null
-        ) {
-            override fun send(outputStream: OutputStream) {
-                var lastJpeg: ByteArray? = null
-                while (true) {
+        val pipeIn = PipedInputStream(1 shl 20)
+        val pipeOut = PipedOutputStream(pipeIn)
+        val alive = AtomicBoolean(true)
+
+        Thread {
+            try {
+                while (alive.get()) {
                     val j = provider()
-                    if (j.isEmpty() || (lastJpeg != null && j.contentEquals(lastJpeg))) {
-                        try { Thread.sleep(8) } catch (_: InterruptedException) { break }
+                    if (j.isEmpty()) {
+                        Thread.sleep(10)
                         continue
                     }
-                    lastJpeg = j
-                    try {
-                        outputStream.write(
-                            "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n"
-                                .toByteArray()
-                        )
-                        outputStream.write(j)
-                        outputStream.write("\r\n".toByteArray())
-                        outputStream.flush()
-                    } catch (_: Exception) {
-                        break
-                    }
-                    try { Thread.sleep(16) } catch (_: InterruptedException) { break }
+                    pipeOut.write(
+                        "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${j.size}\r\n\r\n"
+                            .toByteArray()
+                    )
+                    pipeOut.write(j)
+                    pipeOut.write("\r\n".toByteArray())
+                    pipeOut.flush()
+                    Thread.sleep(16)   // ~60 fps, lebih cepat dari sebelumnya 66 ms
                 }
+            } catch (_: Exception) {
+            } finally {
+                try { pipeOut.close() } catch (_: Exception) {}
             }
-        }
+        }.apply { isDaemon = true; start() }
+
+        val resp = newChunkedResponse(
+            Response.Status.OK,
+            "multipart/x-mixed-replace; boundary=frame",
+            pipeIn
+        )
+        resp.setChunkedTransfer(true)
+        return resp
     }
 }
