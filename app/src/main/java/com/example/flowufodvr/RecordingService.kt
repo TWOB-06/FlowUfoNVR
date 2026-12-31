@@ -3,18 +3,12 @@ package com.example.flowufodvr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageFormat
-import android.graphics.Rect
-import android.graphics.YuvImage
-import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Environment
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -56,8 +50,10 @@ class RecordingService(private val ctx: Context) {
                 val c = MediaCodec.createEncoderByType("video/avc")
                 c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 c.start()
-                val m = MediaMuxer(currentFile!!.absolutePath,
-                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                val m = MediaMuxer(
+                    currentFile!!.absolutePath,
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+                )
                 codec = c
                 muxer = m
                 trackIndex = -1
@@ -94,9 +90,9 @@ class RecordingService(private val ctx: Context) {
             val w = bmp.width
             val h = bmp.height
             if (w != width || h != height) {
-                // ukuran berubah — restart encoder
                 stop()
-                width = w; height = h
+                width = w
+                height = h
                 start()
                 return
             }
@@ -150,7 +146,6 @@ class RecordingService(private val ctx: Context) {
         }
     }
 
-    /** Konversi Bitmap ARGB_8888 ke NV21 (YUV420 semi-planar, format yang umum untuk encoder AVC). */
     private fun bitmapToNv21(bmp: Bitmap): ByteArray {
         val w = bmp.width
         val h = bmp.height
