@@ -17,8 +17,6 @@ class MiniWebServer(
     @Volatile
     var scale: Int = 1
 
-    fun setScale(s: Int) { scale = s.coerceIn(1, 4) }
-
     private fun resize(jpeg: ByteArray): ByteArray {
         val s = scale
         if (s <= 1) return jpeg
@@ -75,7 +73,7 @@ class MiniWebServer(
 
             session.uri == "/stream" -> {
                 val sc = session.parameters["sc"]?.firstOrNull()?.toIntOrNull()
-                if (sc != null) setScale(sc)
+                if (sc != null) scale = sc.coerceIn(1, 4)
                 streamMjpeg()
             }
 
